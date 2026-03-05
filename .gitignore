@@ -1,0 +1,33 @@
+# Ignore experiment folders and files
+*experiment*
+**/experiment*
+
+# ignore datasets
+animal-clef-2026
+
+# Ignore packaged dependencies folder
+packages/
+**/packages/
+
+# Python cache and artifacts
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.so
+
+# Jupyter and editor
+.ipynb_checkpoints/
+.vscode/
+
+# Logs and temp
+*.log
+tmp/
+
+# Python virtual envs
+.env
+.venv
+env/
+
+# OS
+.DS_Store
+Thumbs.db
