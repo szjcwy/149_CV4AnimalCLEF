@@ -1,5 +1,5 @@
 """Train the LynxID2025 encoder with flexible hyperparameter grids."""
-# nohup python -u train_lynx.py > /data2/CL/AnimalCLEF/experiment0304/train_lynx.log 2>&1 &
+# nohup python -u train_lynx.py > /data2/CL/AnimalCLEF/experiment0305/train_lynx.log 2>&1 &
 import argparse
 
 from train_common import add_common_args, run_dataset_training
@@ -10,7 +10,7 @@ def main() -> None:
     add_common_args(parser)
     default_lr_grid = [1e-4, 5e-4, 1e-3]
     default_eps = [0.05, 0.1, 0.125, 0.15, 0.175, 0.2, 0.225, 0.25, 0.275, 0.3, 0.325, 0.35, 0.4]
-    default_lookup_grid = [0.8,0.85,0.9,0.95]
+    default_lookup_grid = [0.8,0.85,0.9]
     parser.set_defaults(
         batch_size=16,
         epochs=80,
@@ -26,7 +26,7 @@ def main() -> None:
         eval_batch_size=64,
         official_eps=0.24,
         pool_size = 2048,
-        pool_sample_size = 32,
+        pool_sample_size = 16,
         k=2,
         device='cuda:3',
         backbone_freeze_epochs=10,

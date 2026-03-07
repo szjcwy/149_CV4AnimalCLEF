@@ -56,7 +56,7 @@ def add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--backbone-freeze-epochs', type=int, default=5)
     # default to saving submission without requiring an explicit flag
     parser.set_defaults(save_submission=True)
-    parser.add_argument('--out-dir', type=str, default='/data2/CL/AnimalCLEF/experiment0304')
+    parser.add_argument('--out-dir', type=str, default='/data2/CL/AnimalCLEF/experiment0305')
     parser.add_argument('--log-every', type=int, default=5)
     parser.add_argument('--use-amp', action='store_true')
     parser.add_argument('--val-frac', type=float, default=0.15)
@@ -552,12 +552,13 @@ def compute_validation_metric(encoder: nn.Module, val_loader: Optional[DataLoade
         pos_sim_sum += pos_vals.sum().item()
         pos_sim_count += pos_vals.numel()
         
-        # Accumulated Hard Negatives (max neg per sample)
-        chunk_neg_sims = sim_chunk.clone()
-        chunk_neg_sims[~mask_neg] = -1.0
-        max_negs, _ = chunk_neg_sims.max(dim=1)
-        
-        valid_negs = max_negs[max_negs > -1.0]
+        # Accumulated Hard Negatives (top-3 mean per sample)
+        neg_only = sim_chunk.masked_fill(~mask_neg, float('-inf'))
+        k_hard = min(3, neg_only.shape[1])
+        topk_vals = torch.topk(neg_only, k=k_hard, dim=1).values
+        hard_row = topk_vals.mean(dim=1)
+
+        valid_negs = hard_row[torch.isfinite(hard_row)]
         hard_neg_sum += valid_negs.sum().item()
         hard_neg_count += valid_negs.numel()
 
@@ -1051,7 +1052,9 @@ def run_dataset_training(args, dataset_name: str, input_size: int, lr_defaults: 
     best_model_path = os.path.join(dataset_dir, f'encoder_{dataset_name}_best.pth')
     torch.save(best_state_overall, best_model_path)
 
-    encoder_best, _ = create_encoder_for_name(dataset_name, embedding_dim=args.embedding_dim, device=device, gem_p=args.gem_p)
+    encoder_best, encoder_best_input_size = create_encoder_for_name(dataset_name, embedding_dim=args.embedding_dim, device=device, gem_p=args.gem_p)
+    # HFEncoder creates `proj` lazily on first forward; initialize it before loading weights.
+    _ensure_lazy_projection(encoder_best, encoder_best_input_size, device)
     encoder_best.load_state_dict(best_state_overall)
 
     best_eps, best_score, best_k = tune_eps_from_validation(

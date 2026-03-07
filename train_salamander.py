@@ -1,5 +1,5 @@
 """Train the SalamanderID2025 encoder with dataset-specific defaults."""
-# nohup python -u train_salamander.py > /data2/CL/AnimalCLEF/experiment0227/train_salamander.log 2>&1 &
+# nohup python -u train_salamander.py > /data2/CL/AnimalCLEF/experiment0305/train_salamander.log 2>&1 &
 import argparse
 
 from train_common import add_common_args, run_dataset_training
@@ -24,11 +24,11 @@ def main() -> None:
         embedding_dim=256,
         eval_batch_size=64,
         official_eps=0.2,
-        device='cuda:1',
+        device='cuda:2',
         pool_size=2048,
         pool_sample_size=32,
         backbone_freeze_epochs=10,
-        qe_k_candidates='0',
+        qe_k_candidates='0,2,3',
     )
     args = parser.parse_args()
     run_dataset_training(args, dataset_name='SalamanderID2025', input_size=384, lr_defaults=default_lr_grid, eps_defaults=default_eps)
