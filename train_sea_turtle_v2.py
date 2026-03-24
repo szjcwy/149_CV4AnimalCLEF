@@ -1,5 +1,5 @@
 """Train the SeaTurtleID2022 encoder with prototype-EMA v2 pipeline."""
-# nohup python -u train_sea_turtle_v2.py > /data2/CL/AnimalCLEF/experiment0307/train_turtle_v2.log 2>&1 &
+# nohup python -u train_sea_turtle_v2.py > /data2/CL/AnimalCLEF/experiment0321/train_turtle_v2.log 2>&1 &
 import argparse
 
 from train_common_v2 import add_common_args, run_dataset_training
@@ -9,10 +9,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description='Train SeaTurtleID2022 encoder (v2)')
     add_common_args(parser)
     default_lr_grid = [1e-5, 5e-5, 1e-4]
-    default_eps = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5]
+    default_eps = [0.05, 0.1, 0.15, 0.2, 0.225, 0.25, 0.275, 0.3, 0.325, 0.35, 0.375, 0.4, 0.45, 0.5,0.55,0.6]
     parser.set_defaults(
         batch_size=16,
-        epochs=40,
+        epochs=50,
         lr=5e-4,
         lr_grid=','.join(str(v) for v in default_lr_grid),
         eps_candidates=','.join(str(v) for v in default_eps),

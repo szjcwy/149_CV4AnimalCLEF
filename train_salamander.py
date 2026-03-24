@@ -17,7 +17,7 @@ def main() -> None:
         lr_grid=','.join(str(v) for v in default_lr_grid),
         eps_candidates=','.join(str(v) for v in default_eps),
         lookup_grid=','.join(str(v) for v in default_lookup_grid),
-        weight_decay=5e-4,
+        weight_decay=1e-4,
         gem_p=1.0,
         lookup_threshold=0.95,
         temperature=0.1,

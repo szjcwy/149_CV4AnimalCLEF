@@ -1,5 +1,27 @@
 # AnimalCLEF 2026 Re-ID: Prototype-EMA + Constrained Hierarchical Clustering (V2)
 
+本仓库已新增模块路径 `AnimalCLEF/v2/`，将原始 `train_common_v2.py` 逻辑封装为模块化包，并新增独立 CLI 脚本 `AnimalCLEF/v2/cli.py`。
+
+当前 V2 工程拆分（便于后续模型融合/外源模型接入）：
+
+- `v2/config.py`: 训练参数定义与数据集级配置常量
+- `v2/utils.py`: 参数解析、JSON dump、eps 选择等通用工具
+- `v2/models.py`: 编码器构建与 backbone freeze/lazy-proj 逻辑
+- `v2/datasets.py`: 数据集封装、采样器、数据划分与 embedding 抽取
+- `v2/memory.py`: PrototypeMemory（原型 EMA）
+- `v2/losses.py`: ProtoNCE 损失
+- `v2/clustering.py`: 受约束层次聚类与 Query Expansion
+- `v2/validation.py`: 统一验证指标、eps/k 调参
+- `v2/training.py`: 训练主流程与 test clustering 产出
+- `v2/pipeline.py`: 兼容入口（仅重导出，保持调用方式稳定）
+
+新训练入口（推荐）：
+```bash
+bash scripts/train_v2.sh SalamanderID2025 /data2/CL/AnimalCLEF/animal-clef-2026 /data2/CL/AnimalCLEF/experiment_v2
+```
+
+旧路径兼容入口：`train_salamander_v2.py` 等
+
 这是一个基于 `Prototype-EMA` 训练与 `受约束层次聚类` 推理的二代 (V2) 实验流水线。相比于 V1 的 `Supervised-Contrastive + Pool` 方案，V2 旨在解决大规模单样本 ID 导致的训练不稳定问题，并统一了 "Lookup" (已知类识别) 与 "Discovery" (新个体发现) 的逻辑框架。
 
 ---

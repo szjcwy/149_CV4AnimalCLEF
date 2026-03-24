@@ -1,6 +1,7 @@
 import os
 import gc
 import argparse
+import json
 import random
 from typing import Dict, List, Sequence, Optional, Tuple
 import numpy as np
@@ -20,7 +21,7 @@ filterwarnings("ignore")
 
 # Only apply backbone lr scaling on the MegaDescriptor (Salamander/SeaTurtle) datasets.
 MEGADESCRIPTOR_DATASETS = {'SalamanderID2025', 'SeaTurtleID2022'}
-# conda activate /data2/CL/conda_envs/ssls
+# conda activate /data2/CL/conda_envs/animal
 #  cd /data2/CL/AnimalCLEF
 
 class GeM(nn.Module):
@@ -52,7 +53,7 @@ def add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--backbone-freeze-epochs', type=int, default=5)
     # default to saving submission without requiring an explicit flag
     parser.set_defaults(save_submission=True)
-    parser.add_argument('--out-dir', type=str, default='/data2/CL/AnimalCLEF/experiment0308')
+    parser.add_argument('--out-dir', type=str, default='/data2/CL/AnimalCLEF/experiment0322')
     parser.add_argument('--log-every', type=int, default=5)
     parser.add_argument('--use-amp', action='store_true')
     parser.add_argument('--val-frac', type=float, default=0.15)
@@ -248,6 +249,38 @@ def parse_float_list(value: str) -> List[float]:
     return parsed
 
 
+def _json_safe(value):
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, (set, frozenset)):
+        return sorted(_json_safe(v) for v in value)
+    if isinstance(value, os.PathLike):
+        return os.fspath(value)
+    if hasattr(value, '__dict__') and not isinstance(value, type):
+        return _json_safe(vars(value))
+    return value
+
+
+def dump_training_args(args, output_dir: str, dataset_name: str, input_size: int, lr_defaults: Sequence[float], eps_defaults: Sequence[float]) -> str:
+    payload = _json_safe(vars(args).copy())
+    payload.update({
+        'dataset_name': dataset_name,
+        'input_size': int(input_size),
+        'lr_defaults': [float(v) for v in lr_defaults],
+        'eps_defaults': [float(v) for v in eps_defaults],
+    })
+    dump_path = os.path.join(output_dir, f'argsdump_{dataset_name}.json')
+    with open(dump_path, 'w', encoding='utf-8') as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2, sort_keys=True)
+    return dump_path
+
+
 def select_eval_eps_triplet(eps_values: Sequence[float]) -> List[float]:
     """Pick three eval eps at 1/4, 2/4, 3/4 positions of sorted candidates."""
     if not eps_values:
@@ -346,7 +379,7 @@ def build_transform(input_size: int, is_training: bool = False) -> T.Compose:
     if is_training:
         return T.Compose([
             T.RandomResizedCrop(input_size, scale=(0.9, 1.0)),
-            T.RandomHorizontalFlip(),
+            T.RandomHorizontalFlip(p=0.5),
             T.RandomRotation(15),
             T.ToTensor(),
             T.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
@@ -903,9 +936,11 @@ def run_dataset_training(args, dataset_name: str, input_size: int, lr_defaults: 
     dataset_dir = os.path.join(args.out_dir, dataset_name)
     os.makedirs(dataset_dir, exist_ok=True)
     args.dataset_dir = dataset_dir
+    argsdump_path = dump_training_args(args, dataset_dir, dataset_name, input_size, lr_defaults, eps_defaults)
 
     use_scaled_backbone_lr = dataset_name in MEGADESCRIPTOR_DATASETS
     print(f'Training {dataset_name} with device {device}')
+    print(f'  Saved training args -> {argsdump_path}')
     dataset_full = AnimalCLEF2026(args.root, transform=None, load_label=True, factorize_label=True, check_files=False)
     identity_encoder = IdentityLabelEncoder(dataset_full.metadata['identity'])
     train_split = dataset_full.get_subset(dataset_full.df['split'] == 'train')
