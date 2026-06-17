@@ -22,7 +22,7 @@ def main() -> None:
         gem_p=1.0,
         temperature=0.1,
         ema_momentum=0.95,
-        device='cuda:2',
+        device='cuda:0',
         backbone_freeze_epochs=10,
         qe_k_candidates='0',
         qe_alpha=0.5,

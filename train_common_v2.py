@@ -2,6 +2,7 @@ import os
 import gc
 import argparse
 import random
+import contextlib
 from typing import Dict, List, Sequence, Optional, Tuple
 import numpy as np
 import pandas as pd
@@ -20,6 +21,7 @@ filterwarnings("ignore")
 
 # Only apply backbone lr scaling on the MegaDescriptor (Salamander/SeaTurtle) datasets.
 MEGADESCRIPTOR_DATASETS = {'SalamanderID2025', 'SeaTurtleID2022'}
+FIXED_SEED = 42
 # conda activate /data2/CL/conda_envs/ssls
 #  cd /data2/CL/AnimalCLEF
 
@@ -35,7 +37,7 @@ class GeM(nn.Module):
 
 
 def add_common_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument('--root', type=str, default='/data2/CL/AnimalCLEF/animal-clef-2026')
+    parser.add_argument('--root', type=str, default='./animal-clef-2026')
     parser.add_argument('--batch-size', type=int, default=16)
     parser.add_argument('--epochs', type=int, default=50)
     parser.add_argument('--lr', type=float, default=1e-4)
@@ -52,7 +54,7 @@ def add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--backbone-freeze-epochs', type=int, default=5)
     # default to saving submission without requiring an explicit flag
     parser.set_defaults(save_submission=True)
-    parser.add_argument('--out-dir', type=str, default='/data2/CL/AnimalCLEF/experiment0308')
+    parser.add_argument('--out-dir', type=str, default='./runs/baseline')
     parser.add_argument('--log-every', type=int, default=5)
     parser.add_argument('--use-amp', action='store_true')
     parser.add_argument('--val-frac', type=float, default=0.15)
@@ -68,6 +70,52 @@ def add_common_args(parser: argparse.ArgumentParser) -> None:
 def eps_to_similarity_threshold(eps: float) -> float:
     # Keep eps semantics from previous DBSCAN-like config and map to cosine-sim threshold.
     return float(np.clip(1.0 - float(eps), 0.0, 1.0))
+
+
+def seed_everything(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
+
+def _seed_worker(worker_id: int) -> None:
+    worker_seed = torch.initial_seed() % (2**32)
+    np.random.seed(worker_seed)
+    random.seed(worker_seed)
+
+
+def _amp_enabled(device: str) -> bool:
+    return bool('cuda' in str(device) and torch.cuda.is_available())
+
+
+def _make_grad_scaler(device: str):
+    enabled = _amp_enabled(device)
+    grad_scaler_cls = getattr(amp, 'GradScaler', None)
+    if grad_scaler_cls is not None:
+        return grad_scaler_cls(enabled=enabled)
+    cuda_amp = getattr(torch.cuda, 'amp', None)
+    if cuda_amp is not None and hasattr(cuda_amp, 'GradScaler'):
+        return cuda_amp.GradScaler(enabled=enabled)
+    return None
+
+
+def _autocast_context(device: str):
+    if not _amp_enabled(device):
+        return contextlib.nullcontext()
+    autocast_fn = getattr(amp, 'autocast', None)
+    if autocast_fn is not None:
+        try:
+            return autocast_fn(device_type='cuda')
+        except TypeError:
+            return autocast_fn()
+    cuda_amp = getattr(torch.cuda, 'amp', None)
+    if cuda_amp is not None and hasattr(cuda_amp, 'autocast'):
+        return cuda_amp.autocast()
+    return contextlib.nullcontext()
 
 
 class PrototypeMemory:
@@ -584,24 +632,32 @@ def make_train_loader(ds, transform: T.Compose, p: int, k: int, num_workers: int
     ds.set_transform(transform)
     torch_ds = WildlifeTorchDataset(ds, identity_encoder=identity_encoder)
     sampler = PKSampler(torch_ds.labels, p=p, k=k)
+    generator = torch.Generator()
+    generator.manual_seed(FIXED_SEED)
     return DataLoader(
         torch_ds,
         batch_size=p * k,
         sampler=sampler,
         num_workers=num_workers,
         drop_last=True,
+        worker_init_fn=_seed_worker,
+        generator=generator,
     )
 
 
 def make_loader(ds, transform: T.Compose, batch_size: int, shuffle: bool, num_workers: int,
                 identity_encoder: Optional[IdentityLabelEncoder] = None, drop_last: bool = False):
     ds.set_transform(transform)
+    generator = torch.Generator()
+    generator.manual_seed(FIXED_SEED)
     return DataLoader(
         WildlifeTorchDataset(ds, identity_encoder=identity_encoder),
         batch_size=batch_size,
         shuffle=shuffle,
         num_workers=num_workers,
         drop_last=drop_last,
+        worker_init_fn=_seed_worker,
+        generator=generator,
     )
 
 
@@ -899,6 +955,7 @@ def generate_test_clusters(
 def run_dataset_training(args, dataset_name: str, input_size: int, lr_defaults: Sequence[float], eps_defaults: Sequence[float]) -> None:
     device = args.device if args.device else ('cuda:0' if torch.cuda.is_available() else 'cpu')
     args.device = device
+    seed_everything(FIXED_SEED)
     os.makedirs(args.out_dir, exist_ok=True)
     dataset_dir = os.path.join(args.out_dir, dataset_name)
     os.makedirs(dataset_dir, exist_ok=True)
@@ -944,17 +1001,33 @@ def run_dataset_training(args, dataset_name: str, input_size: int, lr_defaults: 
     if val_known_ds is not None and len(val_known_ds) > 0:
         val_known_ds.set_transform(None)
         val_known_torch = WildlifeTorchDataset(val_known_ds, transform=eval_transform, identity_encoder=identity_encoder)
-        val_known_loader = DataLoader(val_known_torch, batch_size=args.eval_batch_size, shuffle=False, num_workers=args.num_workers)
+        val_known_loader = DataLoader(
+            val_known_torch,
+            batch_size=args.eval_batch_size,
+            shuffle=False,
+            num_workers=args.num_workers,
+            worker_init_fn=_seed_worker,
+            generator=torch.Generator().manual_seed(FIXED_SEED),
+        )
     if val_unknown_ds is not None and len(val_unknown_ds) > 0:
         val_unknown_ds.set_transform(None)
         val_unknown_torch = WildlifeTorchDataset(val_unknown_ds, transform=eval_transform, identity_encoder=identity_encoder)
-        val_unknown_loader = DataLoader(val_unknown_torch, batch_size=args.eval_batch_size, shuffle=False, num_workers=args.num_workers)
+        val_unknown_loader = DataLoader(
+            val_unknown_torch,
+            batch_size=args.eval_batch_size,
+            shuffle=False,
+            num_workers=args.num_workers,
+            worker_init_fn=_seed_worker,
+            generator=torch.Generator().manual_seed(FIXED_SEED),
+        )
     if val_known_torch is not None and val_unknown_torch is not None:
         val_all_loader = DataLoader(
             ConcatDataset([val_known_torch, val_unknown_torch]),
             batch_size=args.eval_batch_size,
             shuffle=False,
             num_workers=args.num_workers,
+            worker_init_fn=_seed_worker,
+            generator=torch.Generator().manual_seed(FIXED_SEED),
         )
     elif val_known_loader is not None:
         val_all_loader = val_known_loader
@@ -993,7 +1066,7 @@ def run_dataset_training(args, dataset_name: str, input_size: int, lr_defaults: 
             _set_requires_grad(backbone_module, False)
             backbone_frozen = True
         optimizer = torch.optim.Adam(filter(lambda p: p.requires_grad, encoder.parameters()), lr=lr, weight_decay=args.weight_decay)
-        scaler = amp.GradScaler(enabled=('cuda' in device and torch.cuda.is_available()))
+        scaler = _make_grad_scaler(device)
         prototype_memory = PrototypeMemory(
             active_labels=active_train_labels,
             embedding_dim=args.embedding_dim,
@@ -1012,7 +1085,7 @@ def run_dataset_training(args, dataset_name: str, input_size: int, lr_defaults: 
                 optimizer.zero_grad()
 
                 if scaler is not None:
-                    with amp.autocast(device_type='cuda'):
+                    with _autocast_context(device):
                         emb = encoder(imgs)
                         prototype_memory.update(emb.detach(), labels)
                         loss_proto_nce = proto_nce_loss(emb, labels, prototype_memory, temperature=args.temperature)
@@ -1158,7 +1231,7 @@ def run_dataset_training(args, dataset_name: str, input_size: int, lr_defaults: 
         lr=best_lr if best_lr is not None else args.lr, 
         weight_decay=args.weight_decay
     )
-    final_scaler = amp.GradScaler(enabled=('cuda' in device and torch.cuda.is_available()))
+    final_scaler = _make_grad_scaler(device)
     full_train_labels_for_proto = identity_encoder.encode_series(full_train_ds.metadata['identity'].fillna('').astype(str).tolist())
     full_active_train_labels = sorted(set(int(x) for x in full_train_labels_for_proto.tolist() if int(x) >= 0))
     prototype_memory_final = PrototypeMemory(
@@ -1178,7 +1251,7 @@ def run_dataset_training(args, dataset_name: str, input_size: int, lr_defaults: 
             labels = labels.to(device)
             final_optimizer.zero_grad()
             if final_scaler is not None:
-                with amp.autocast(device_type='cuda'):
+                with _autocast_context(device):
                     emb = final_encoder(imgs)
                     prototype_memory_final.update(emb.detach(), labels)
                     loss_proto_nce = proto_nce_loss(emb, labels, prototype_memory_final, temperature=args.temperature)
@@ -1236,7 +1309,14 @@ def run_dataset_training(args, dataset_name: str, input_size: int, lr_defaults: 
         sample_ds.set_transform(None)
         # Identity labels are kept via WildlifeTorchDataset so ARI scoring stays valid.
         sample_torch = WildlifeTorchDataset(sample_ds, transform=eval_transform, identity_encoder=identity_encoder)
-        sample_loader = DataLoader(sample_torch, batch_size=args.eval_batch_size, shuffle=False, num_workers=args.num_workers)
+        sample_loader = DataLoader(
+            sample_torch,
+            batch_size=args.eval_batch_size,
+            shuffle=False,
+            num_workers=args.num_workers,
+            worker_init_fn=_seed_worker,
+            generator=torch.Generator().manual_seed(FIXED_SEED),
+        )
         best_eps_sample, best_score_sample, best_k_sample = tune_eps_from_validation(
             final_encoder,
             sample_loader,

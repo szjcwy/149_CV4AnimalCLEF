@@ -22,7 +22,7 @@ def main() -> None:
         ema_momentum=0.95,
         embedding_dim=256,
         eval_batch_size=64,
-        device='cuda:1',
+        device='cuda:0',
         backbone_freeze_epochs=10,
         qe_k_candidates='0,2,3,5',
         qe_alpha=0.5,

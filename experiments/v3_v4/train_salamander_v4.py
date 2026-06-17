@@ -1,0 +1,107 @@
+"""Train the SalamanderID2025 encoder with fusion-oriented v4 pipeline."""
+# nohup python -u train_salamander_v4.py > ./log/salamander_v4_1.log 2>&1 &
+import argparse
+
+from train_common_v4 import add_common_args, run_dataset_training
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description='Train SalamanderID2025 encoder (v4 discovery)')
+    add_common_args(parser)
+    default_lr_grid = [1e-5, 5e-5, 1e-4]
+    default_eps = [0.20, 0.225, 0.25, 0.275, 0.30, 0.325, 0.35]
+    parser.set_defaults(
+        batch_size=16,
+        epochs=80,
+        lr=1e-3,
+        lr_grid=','.join(str(v) for v in default_lr_grid),
+        eps_candidates=','.join(str(v) for v in default_eps),
+        temperature=0.1,
+        ema_momentum=0.95,
+        weight_decay=1e-4,
+        embedding_dim=256,
+        encoder_backbone='megadescriptor_l_384',
+        gem_p=1.0,
+        canonicalize_orientation=True,
+        preserve_aspect_ratio=True,
+        salamander_multibranch=False,
+        salamander_aux_attention=False,
+        salamander_aux_attention_weight=0.35,
+        salamander_stripe_parts='2,3,4',
+        salamander_pair_verifier=False,
+        salamander_pair_topk=12,
+        salamander_pair_image_size=96,
+        salamander_orientation_pair_sampling=False,
+        salamander_orientation_align_weight=0.0,
+        salamander_orientation_align_target=0.75,
+        eval_batch_size=64,
+        val_every=10,
+        k=2,
+        device='cuda:0',
+        backbone_freeze_epochs=10,
+        aug_grayscale_prob=0.0,
+        aug_blur_prob=0.0,
+        aug_downsample_prob=0.0,
+        aug_jpeg_prob=0.0,
+        aug_color_jitter_brightness=0.12,
+        aug_color_jitter_contrast=0.12,
+        aug_color_jitter_saturation=0.10,
+        aug_color_jitter_hue=0.03,
+        qe_k_candidates='0,1,2',
+        discovery_cluster_backend='hclust',
+        discovery_cluster_backend_grid='hclust,connected_components',
+        discovery_max_largest_cluster_ratio=0.22,
+        discovery_max_giant_component_ratio=0.35,
+        discovery_warn_largest_cluster_ratio=0.15,
+        qe_alpha=0.5,
+        rerank_backend='none',
+        rerank_topk=20,
+        rerank_alpha_ss=0.15,
+        residual_mutual_topk=20,
+        residual_min_sim=0.05,
+        graph_min_confidence=0.12,
+        learn_edge_scorer=True,
+        edge_scorer_max_pairs=60000,
+        edge_scorer_min_positive_pairs=64,
+        edge_scorer_blend=0.35,
+        secondary_backbone='miewid_msv3',
+        secondary_backbone_topk=20,
+        secondary_backbone_batch_size=16,
+        secondary_backbone_apply_preprocess=False,
+        recip_only_threshold_bonus=0.08,
+        eval_hflip_tta=False,
+        small_cluster_rescue=True,
+        small_cluster_rescue_max_size=3,
+        small_cluster_rescue_min_support_pairs=2,
+        small_cluster_rescue_topk_pairs=6,
+        small_cluster_rescue_threshold_delta=0.03,
+        small_cluster_rescue_target_max_size=24,
+        small_cluster_rescue_forbid_topk_largest=3,
+        small_cluster_rescue_margin=0.02,
+        small_cluster_rescue_conf_min=0.55,
+        small_cluster_rescue_min_distinct_target_members=2,
+        small_cluster_rescue_centroid_weight=0.22,
+        small_cluster_rescue_centroid_min_sim=0.48,
+        cluster_merge_average_link=True,
+        cluster_merge_max_size=24,
+        cluster_merge_min_support_pairs=2,
+        cluster_merge_topk_pairs=6,
+        cluster_merge_threshold_delta=0.03,
+        hybrid_prototype_route=True,
+        hybrid_prototype_threshold=0.72,
+        hybrid_prototype_margin=0.10,
+        hybrid_prototype_rescue_threshold=0.76,
+        hybrid_prototype_rescue_margin=0.12,
+        hybrid_prototype_rescue_max_size=3,
+        rerank_min_matches=16,
+        local_gate_threshold=0.60,
+        rerank_image_size=512,
+        v4_edge_debug_json=True,
+        log_val_edge_detail=False,
+    )
+    args = parser.parse_args()
+    run_dataset_training(args, dataset_name='SalamanderID2025', input_size=384, lr_defaults=default_lr_grid, eps_defaults=default_eps)
+
+
+if __name__ == '__main__':
+    main()

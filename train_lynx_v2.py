@@ -23,7 +23,7 @@ def main() -> None:
         gem_p=1.0,
         eval_batch_size=64,
         k=2,
-        device='cuda:3',
+        device='cuda:0',
         backbone_freeze_epochs=10,
         qe_k_candidates='0,2,3',
         qe_alpha=0.5,

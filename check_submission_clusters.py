@@ -1,7 +1,19 @@
 from collections import Counter
 from pathlib import Path
+import argparse
 
-p = Path(__file__).parent / "submission.csv"
+parser = argparse.ArgumentParser(description="Check submission cluster statistics.")
+parser.add_argument(
+    "--file",
+    type=str,
+    default="submission.csv",
+    help="Submission CSV filename (relative to script dir) or absolute path.",
+)
+args = parser.parse_args()
+
+p = Path(args.file)
+if not p.is_absolute():
+    p = Path(__file__).parent / p
 if not p.exists():
     raise SystemExit(f"File not found: {p}")
 

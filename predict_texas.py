@@ -30,12 +30,12 @@ def relabel_negatives(labels):
 
 
 def run_DBSCAN(similarity, eps):
-    max_sim = np.max(similarity) if similarity.size > 0 else 1.0
-    distance = (max_sim - np.maximum(similarity, 0)) / max_sim
+    # 使用 1 - similarity 作为距离，这样更直观
+    distance = 1.0 - np.clip(similarity, 0, 1)
+    # 如果还是合并，可以尝试平方来拉大差距：distance = (1.0 - similarity)**2
     clustering = DBSCAN(eps=eps, metric='precomputed', min_samples=2)
     clusters = clustering.fit(distance)
     return relabel_negatives(clusters.labels_)
-
 
 def extract_hf_features(model, loader, device):
     model.eval()
@@ -83,8 +83,8 @@ def main():
     parser.add_argument('--device', type=str, default=None)
     parser.add_argument('--model_name', type=str, default='conservationxlabs/miewid-msv3')
     parser.add_argument('--input_size', type=int, default=512)
-    parser.add_argument('--k', type=int, default=5, help='QE Top-k neighbors')
-    parser.add_argument('--alpha', type=float, default=0.5, help='QE fusion alpha')
+    parser.add_argument('--k', type=int, default=3, help='QE Top-k neighbors')
+    parser.add_argument('--alpha', type=float, default=0.3, help='QE fusion alpha')
     args = parser.parse_args()
 
     device = args.device if args.device is not None else ('cuda' if torch.cuda.is_available() else 'cpu')
@@ -114,7 +114,9 @@ def main():
     print(f'Applying Query Expansion with k={args.k}, alpha={args.alpha}...')
     feats = query_expansion(feats, k=args.k, alpha=args.alpha)
     sim = feats.dot(feats.T)
-
+    print(f"Similarity Stats: Max={sim.max():.4f}, Min={sim.min():.4f}, Mean={sim.mean():.4f}")
+    off_diag = sim[~np.eye(sim.shape[0], dtype=bool)]
+    print(f"Off-diagonal Similarity: Mean={off_diag.mean():.4f}, Std={off_diag.std():.4f}")
     eps_candidates = np.linspace(0.001, 0.5, 11)
     print(f'eps sweep results (QE k={args.k}):')
     for eps in eps_candidates:
@@ -122,7 +124,7 @@ def main():
         print(f' eps={eps:.3f} -> clusters={len(np.unique(cls))}')
 
     # save official submission
-    clusters = run_DBSCAN(sim, 0.2)
+    clusters = run_DBSCAN(sim, 0.18)
     out_df = pd.DataFrame({'image_id': texas_ds.metadata['image_id'],
                            'cluster': [f'cluster_TexasHornedLizards_{c}' for c in clusters]})
     out_df.to_csv(os.path.join(args.out_dir, 'submission_Texas.csv'), index=False)
